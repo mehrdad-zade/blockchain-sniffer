@@ -1,0 +1,29 @@
+// Prisma schema for Blockchain Sniffer backend
+// This file defines the database models and connection
+// Place this file at backend/prisma/schema.prisma
+//
+// For more info: https://www.prisma.io/docs/concepts/components/prisma-schema
+
+// Data source: PostgreSQL
+// Uses DATABASE_URL from environment variables
+
+datasource db {
+  provider = "postgresql" // Database type
+  url      = env("DATABASE_URL") // Connection string from .env
+}
+
+// Generator: Prisma Client JS
+// Generates TypeScript client for database access
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Example model: Transaction
+// You can add more models as needed
+model Transaction {
+  id        String   @id @default(uuid()) // Unique transaction ID
+  hash      String   // Blockchain transaction hash
+  amount    Float    // Transaction amount
+  createdAt DateTime @default(now()) // Timestamp
+}

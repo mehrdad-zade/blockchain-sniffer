@@ -1,0 +1,134 @@
+{
+  "environment": "development",
+  "docker": {
+    "project_name": "blockchain-sniffer-dev",
+    "network_name": "blockchain-dev-network",
+    "restart_policy": "unless-stopped"
+  },
+  "database": {
+    "postgres": {
+      "host": "postgres-dev",
+      "port": 5432,
+      "database": "blockchain_sniffer_dev",
+      "username": "blockchain_dev",
+      "password": "dev_password_123",
+      "max_connections": 100,
+      "shared_buffers": "256MB",
+      "effective_cache_size": "1GB"
+    },
+    "redis": {
+      "host": "redis-dev",
+      "port": 6379,
+      "password": "dev_redis_pass",
+      "max_memory": "512mb",
+      "max_memory_policy": "allkeys-lru"
+    }
+  },
+  "blockchains": {
+    "bitcoin": {
+      "enabled": false,
+      "rpc_host": "bitcoin-node-dev",
+      "rpc_port": 8332,
+      "rpc_user": "bitcoin_dev",
+      "rpc_password": "bitcoin_dev_pass",
+      "zmq_port": 28332,
+      "network": "regtest",
+      "prune": 550,
+      "dbcache": 256
+    },
+    "ethereum": {
+      "enabled": false,
+      "rpc_host": "ethereum-node-dev",
+      "rpc_port": 8545,
+      "ws_port": 8546,
+      "network": "goerli",
+      "sync_mode": "snap",
+      "cache": 512
+    },
+    "litecoin": {
+      "enabled": false,
+      "rpc_host": "litecoin-node-dev",
+      "rpc_port": 9332,
+      "rpc_user": "litecoin_dev",
+      "rpc_password": "litecoin_dev_pass",
+      "network": "testnet",
+      "prune": 550
+    }
+  },
+  "api": {
+    "backend": {
+      "port": 3001,
+      "cors_origins": ["http://localhost:3000"],
+      "jwt_secret": "dev_jwt_secret_12345",
+      "rate_limit": {
+        "window_ms": 60000,
+        "max_requests": 1000
+      }
+    },
+    "price_feeds": {
+      "coingecko": {
+        "enabled": true,
+        "api_key": "",
+        "base_url": "https://api.coingecko.com/api/v3"
+      },
+      "binance": {
+        "enabled": true,
+        "base_url": "https://api.binance.com/api/v3"
+      },
+      "kraken": {
+        "enabled": true,
+        "base_url": "https://api.kraken.com/0/public"
+      }
+    }
+  },
+  "frontend": {
+    "port": 3000,
+    "api_url": "http://localhost:3001",
+    "websocket_url": "ws://localhost:3001"
+  },
+  "monitoring": {
+    "prometheus": {
+      "port": 9090,
+      "scrape_interval": "15s",
+      "retention": "30d"
+    },
+    "grafana": {
+      "port": 3002,
+      "admin_user": "admin",
+      "admin_password": "admin123",
+      "enable_signup": true
+    }
+  },
+  "logging": {
+    "level": "debug",
+    "format": "json",
+    "max_files": 10,
+    "max_size": "10m"
+  },
+  "resources": {
+    "postgres": {
+      "memory": "256m",
+      "cpus": "0.5"
+    },
+    "redis": {
+      "memory": "128m",
+      "cpus": "0.25"
+    },
+    "bitcoin_node": {
+      "memory": "512m",
+      "cpus": "0.5"
+    },
+    "ethereum_node": {
+      "memory": "1g",
+      "cpus": "0.5"
+    },
+    "backend": {
+      "memory": "256m",
+      "cpus": "0.5"
+    },
+    "frontend": {
+      "memory": "128m",
+      "cpus": "0.25"
+    }
+  }
+}

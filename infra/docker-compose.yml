@@ -1,0 +1,409 @@
+x-common-variables: &common-variables
+  PROJECT_NAME: ${PROJECT_NAME:-blockchain-sniffer}
+  ENVIRONMENT: ${ENVIRONMENT:-dev}
+  NETWORK_NAME: ${NETWORK_NAME:-blockchain-dev}
+
+networks:
+  blockchain:
+    name: ${NETWORK_NAME:-blockchain-dev}
+    driver: bridge
+
+volumes:
+  postgres_data:
+    name: ${POSTGRES_VOLUME:-blockchain-dev-postgres}
+  redis_data:
+    name: ${REDIS_VOLUME:-blockchain-dev-redis}
+  bitcoin_data:
+    name: ${BITCOIN_VOLUME:-blockchain-dev-bitcoin}
+  ethereum_data:
+    name: ${ETHEREUM_VOLUME:-blockchain-dev-ethereum}
+  litecoin_data:
+    name: ${LITECOIN_VOLUME:-blockchain-dev-litecoin}
+  grafana_data:
+    name: ${GRAFANA_VOLUME:-blockchain-dev-grafana}
+  prometheus_data:
+    name: ${PROMETHEUS_VOLUME:-blockchain-dev-prometheus}
+
+services:
+  # =============================================================================
+  # CORE SERVICES
+  # =============================================================================
+  
+  postgres:
+    image: postgres:15-alpine
+    container_name: ${PROJECT_NAME:-blockchain-sniffer}-postgres
+    restart: unless-stopped
+    profiles:
+      - core
+    environment:
+      <<: *common-variables
+      POSTGRES_DB: ${POSTGRES_DB:-blockchain_sniffer_dev}
+      POSTGRES_USER: ${POSTGRES_USER:-blockchain_dev}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev_password_123}
+      POSTGRES_MAX_CONNECTIONS: ${POSTGRES_MAX_CONNECTIONS:-100}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../database/init:/docker-entrypoint-initdb.d:ro
+      - ../database/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+    deploy:
+      resources:
+        limits:
+          memory: ${POSTGRES_MEMORY_LIMIT:-256M}
+          cpus: '${POSTGRES_CPU_LIMIT:-0.5}'
+    command: >
+      postgres
+      -c config_file=/etc/postgresql/postgresql.conf
+      -c max_connections=${POSTGRES_MAX_CONNECTIONS:-50}
+      -c shared_buffers=${POSTGRES_SHARED_BUFFERS:-64MB}
+      -c effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-512MB}
+      -c log_statement=all
+      -c log_destination=stderr
+      -c logging_collector=on
+    networks:
+      - blockchain
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-blockchain_dev} -d ${POSTGRES_DB:-blockchain_sniffer_dev}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: ${PROJECT_NAME:-blockchain-sniffer}-redis
+    restart: unless-stopped
+    profiles:
+      - core
+    environment:
+      <<: *common-variables
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+      - ../database/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    deploy:
+      resources:
+        limits:
+          memory: ${REDIS_MEMORY_LIMIT:-128M}
+          cpus: '${REDIS_CPU_LIMIT:-0.25}'
+    command: >
+      redis-server /usr/local/etc/redis/redis.conf
+      --requirepass ${REDIS_PASSWORD:-redis_dev_pass_123}
+      --maxmemory ${REDIS_MAXMEMORY:-128mb}
+      --maxmemory-policy ${REDIS_MAXMEMORY_POLICY:-allkeys-lru}
+    networks:
+      - blockchain
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-redis_dev_pass_123}", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # =============================================================================
+  # APPLICATION SERVICES
+  # =============================================================================
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      target: ${ENVIRONMENT:-development}
+    container_name: ${PROJECT_NAME:-blockchain-sniffer}-backend
+    restart: unless-stopped
+    profiles:
+      - core
+    environment:
+      <<: *common-variables
+      NODE_ENV: ${ENVIRONMENT:-development}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-blockchain_dev}:${POSTGRES_PASSWORD:-dev_password_123}@postgres:5432/${POSTGRES_DB:-blockchain_sniffer_dev}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis_dev_pass_123}@redis:6379
+      JWT_SECRET: ${JWT_SECRET:-dev_jwt_secret_key_change_in_production}
+      RATE_LIMIT_REQUESTS: ${RATE_LIMIT_REQUESTS:-100}
+      RATE_LIMIT_WINDOW: ${RATE_LIMIT_WINDOW:-60000}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+      LOG_FORMAT: ${LOG_FORMAT:-combined}
+      ENABLE_WEBSOCKET: ${ENABLE_WEBSOCKET:-true}
+      ENABLE_MONITORING: ${ENABLE_MONITORING:-true}
+      ENABLE_RATE_LIMITING: ${ENABLE_RATE_LIMITING:-true}
+      ENABLE_AUTHENTICATION: ${ENABLE_AUTHENTICATION:-false}
+      # Price API configuration
+      COINGECKO_API_KEY: ${COINGECKO_API_KEY:-}
+      BINANCE_API_KEY: ${BINANCE_API_KEY:-}
+      KRAKEN_API_KEY: ${KRAKEN_API_KEY:-}
+      CRYPTOCOMPARE_API_KEY: ${CRYPTOCOMPARE_API_KEY:-}
+      PRICE_UPDATE_INTERVAL: ${PRICE_UPDATE_INTERVAL:-300}
+      # Blockchain node connections
+      BITCOIN_RPC_HOST: bitcoin-node
+      BITCOIN_RPC_PORT: 8332
+      BITCOIN_RPC_USER: ${BITCOIN_RPC_USER:-bitcoin_dev}
+      BITCOIN_RPC_PASSWORD: ${BITCOIN_RPC_PASSWORD:-bitcoin_dev_pass_123}
+      ETHEREUM_RPC_HOST: ethereum-node
+      ETHEREUM_RPC_PORT: 8545
+      ETHEREUM_WS_HOST: ethereum-node
+      ETHEREUM_WS_PORT: 8546
+      LITECOIN_RPC_HOST: litecoin-node
+      LITECOIN_RPC_PORT: 9332
+      LITECOIN_RPC_USER: ${LITECOIN_RPC_USER:-litecoin_dev}
+      LITECOIN_RPC_PASSWORD: ${LITECOIN_RPC_PASSWORD:-litecoin_dev_pass_123}
+    ports:
+      - "${BACKEND_PORT:-3001}:3001"
+    volumes:
+      - ../backend/src:/app/src:ro
+      - ../backend/logs:/app/logs
+    networks:
+      - blockchain
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: ${ENVIRONMENT:-development}
+    container_name: ${PROJECT_NAME:-blockchain-sniffer}-frontend
+    restart: unless-stopped
+    profiles:
+      - core
+    environment:
+      <<: *common-variables
+      NODE_ENV: ${ENVIRONMENT:-development}
+      REACT_APP_API_URL: http://localhost:${BACKEND_PORT:-3001}
+      REACT_APP_WS_URL: ws://localhost:${BACKEND_PORT:-3001}
+      REACT_APP_ENVIRONMENT: ${ENVIRONMENT:-development}
+      REACT_APP_ENABLE_MONITORING: ${ENABLE_MONITORING:-true}
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    volumes:
+      - ./frontend/src:/app/src:ro
+      - ./frontend/public:/app/public:ro
+    networks:
+      - blockchain
+    depends_on:
+      - backend
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # =============================================================================
+  # BLOCKCHAIN NODES
+  # =============================================================================
+
+  bitcoin-node:
+    image: bitcoind/bitcoin:26.0
+    container_name: ${PROJECT_NAME:-blockchain-sniffer}-bitcoin
+    restart: unless-stopped
+    profiles:
+      - bitcoin
+    environment:
+      <<: *common-variables
+      BITCOIN_RPC_USER: ${BITCOIN_RPC_USER:-bitcoin_dev}
+      BITCOIN_RPC_PASSWORD: ${BITCOIN_RPC_PASSWORD:-bitcoin_dev_pass_123}
+    ports:
+      - "${BITCOIN_RPC_PORT:-8332}:8332"
+      - "${BITCOIN_P2P_PORT:-8333}:8333"
+    volumes:
+      - bitcoin_data:/bitcoin/.bitcoin
+      - ./blockchain-nodes/bitcoin/bitcoin.conf:/bitcoin/.bitcoin/bitcoin.conf:ro
+    command: >
+      bitcoind
+      -conf=/bitcoin/.bitcoin/bitcoin.conf
+      -datadir=/bitcoin/.bitcoin
+      -rpcuser=${BITCOIN_RPC_USER:-bitcoin_dev}
+      -rpcpassword=${BITCOIN_RPC_PASSWORD:-bitcoin_dev_pass_123}
+      -rpcbind=0.0.0.0:8332
+      -rpcallowip=0.0.0.0/0
+      -maxconnections=${BITCOIN_MAX_CONNECTIONS:-10}
+      -dbcache=${BITCOIN_DBCACHE:-1000}
+      -maxmempool=${BITCOIN_MAXMEMPOOL:-300}
+      -prune=${BITCOIN_PRUNE:-10000}
+      -zmqpubhashblock=tcp://0.0.0.0:28332
+      -zmqpubhashtx=tcp://0.0.0.0:28333
+      -zmqpubrawtx=tcp://0.0.0.0:28334
+      -zmqpubrawblock=tcp://0.0.0.0:28335
+    networks:
+      - blockchain
+    healthcheck:
+      test: ["CMD", "bitcoin-cli", "-rpcuser=${BITCOIN_RPC_USER:-bitcoin_dev}", "-rpcpassword=${BITCOIN_RPC_PASSWORD:-bitcoin_dev_pass_123}", "getblockchaininfo"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  ethereum-node:
+    image: ethereum/client-go:v1.13.0
+    container_name: ${PROJECT_NAME:-blockchain-sniffer}-ethereum
+    restart: unless-stopped
+    profiles:
+      - ethereum
+    environment:
+      <<: *common-variables
+    ports:
+      - "${ETHEREUM_RPC_PORT:-8545}:8545"
+      - "${ETHEREUM_WS_PORT:-8546}:8546"
+      - "${ETHEREUM_P2P_PORT:-30303}:30303"
+    volumes:
+      - ethereum_data:/root/.ethereum
+    command: >
+      --networkid ${ETHEREUM_NETWORK_ID:-1}
+      --syncmode ${ETHEREUM_SYNC_MODE:-snap}
+      --cache ${ETHEREUM_CACHE:-2048}
+      --maxpeers ${ETHEREUM_MAX_PEERS:-25}
+      --gasprice ${ETHEREUM_GAS_PRICE:-1000000000}
+      --http
+      --http.addr 0.0.0.0
+      --http.port 8545
+      --http.api eth,net,web3,txpool
+      --http.corsdomain "*"
+      --ws
+      --ws.addr 0.0.0.0
+      --ws.port 8546
+      --ws.api eth,net,web3,txpool
+      --ws.origins "*"
+      --metrics
+      --metrics.addr 0.0.0.0
+      --metrics.port 6060
+    networks:
+      - blockchain
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8545"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+
+  litecoin-node:
+    image: uphold/litecoin-core:0.21
+    container_name: ${PROJECT_NAME:-blockchain-sniffer}-litecoin
+    restart: unless-stopped
+    profiles:
+      - litecoin
+    environment:
+      <<: *common-variables
+      LITECOIN_RPC_USER: ${LITECOIN_RPC_USER:-litecoin_dev}
+      LITECOIN_RPC_PASSWORD: ${LITECOIN_RPC_PASSWORD:-litecoin_dev_pass_123}
+    ports:
+      - "${LITECOIN_RPC_PORT:-9332}:9332"
+      - "${LITECOIN_P2P_PORT:-9333}:9333"
+    volumes:
+      - litecoin_data:/home/litecoin/.litecoin
+      - ./blockchain-nodes/litecoin/litecoin.conf:/home/litecoin/.litecoin/litecoin.conf:ro
+    command: >
+      litecoind
+      -conf=/home/litecoin/.litecoin/litecoin.conf
+      -datadir=/home/litecoin/.litecoin
+      -rpcuser=${LITECOIN_RPC_USER:-litecoin_dev}
+      -rpcpassword=${LITECOIN_RPC_PASSWORD:-litecoin_dev_pass_123}
+      -rpcbind=0.0.0.0:9332
+      -rpcallowip=0.0.0.0/0
+      -maxconnections=${LITECOIN_MAX_CONNECTIONS:-8}
+      -dbcache=${LITECOIN_DBCACHE:-500}
+      -maxmempool=${LITECOIN_MAXMEMPOOL:-100}
+    networks:
+      - blockchain
+    healthcheck:
+      test: ["CMD", "litecoin-cli", "-rpcuser=${LITECOIN_RPC_USER:-litecoin_dev}", "-rpcpassword=${LITECOIN_RPC_PASSWORD:-litecoin_dev_pass_123}", "getblockchaininfo"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  # =============================================================================
+  # MONITORING SERVICES
+  # =============================================================================
+
+  prometheus:
+    image: prom/prometheus:v2.45.0
+    container_name: ${PROJECT_NAME:-blockchain-sniffer}-prometheus
+    restart: unless-stopped
+    profiles:
+      - monitoring
+    environment:
+      <<: *common-variables
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - prometheus_data:/prometheus
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/rules:/etc/prometheus/rules:ro
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-15d}'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--web.enable-lifecycle'
+      - '--web.enable-admin-api'
+    networks:
+      - blockchain
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:9090/-/healthy"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  grafana:
+    image: grafana/grafana:10.0.0
+    container_name: ${PROJECT_NAME:-blockchain-sniffer}-grafana
+    restart: unless-stopped
+    profiles:
+      - monitoring
+    environment:
+      <<: *common-variables
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin123}
+      GF_INSTALL_PLUGINS: grafana-clock-panel,grafana-simple-json-datasource
+      GF_SERVER_ROOT_URL: http://localhost:${GRAFANA_PORT:-3002}/
+    ports:
+      - "${GRAFANA_PORT:-3002}:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./monitoring/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+    networks:
+      - blockchain
+    depends_on:
+      - prometheus
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  node-exporter:
+    image: prom/node-exporter:v1.6.0
+    container_name: ${PROJECT_NAME:-blockchain-sniffer}-node-exporter
+    restart: unless-stopped
+    profiles:
+      - monitoring
+    environment:
+      <<: *common-variables
+    ports:
+      - "9100:9100"
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.rootfs=/rootfs'
+      - '--path.sysfs=/host/sys'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    networks:
+      - blockchain
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:9100/metrics"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
